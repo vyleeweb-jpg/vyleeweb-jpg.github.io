@@ -1,0 +1,53 @@
+{
+  "seo": {
+    "alternateNames": ["Vyleé", "Vylee", "Vyleee", "vyleee.com"],
+    "pages": {
+      "/": {
+        "title": "Lencería de encaje y conjuntos en Perú",
+        "description": "Descubre Vyleé Lingerie y sus conjuntos de lencería de encaje de edición limitada. Explora las colecciones y consulta sus tallas y pedidos por WhatsApp."
+      },
+      "/lenceria": {
+        "title": "Catálogo de lencería de encaje y conjuntos",
+        "description": "Compara los conjuntos de lencería de encaje y tul de Vyleé Lingerie. Explora sus colecciones, consulta la guía de tallas y coordina tu pedido por WhatsApp.",
+        "heading": "Lencería de encaje y conjuntos",
+        "intro": "Explora los diseños de encaje y tul de Vyleé Lingerie. Consulta la guía de tallas y coordina la entrega de tu pedido por WhatsApp."
+      },
+      "/colecciones": {
+        "title": "Colecciones de lencería",
+        "description": "Conoce las colecciones de lencería Vyleé. La Semana I reúne Sensualidad en negro y la Semana II presenta siete diseños inspirados en el ajedrez."
+      },
+      "/nuestra-esencia": {
+        "title": "Nuestra esencia",
+        "description": "Conoce la historia de Vyleé Lingerie y la inspiración detrás de sus colecciones de siete diseños, uno para cada día de la semana."
+      },
+      "/nuestra-esencia/historia-de-la-marca": {
+        "title": "Historia de Vyleé Lingerie",
+        "description": "Descubre el origen de Vyleé Lingerie y la historia de su fundadora, Liliana A. González."
+      },
+      "/nuestra-esencia/diseno-y-confeccion": {
+        "title": "Diseño y confección de lencería",
+        "description": "Del concepto al diseño. Conoce cómo Vyleé reúne encajes, tul, siluetas y detalles en sus colecciones de lencería."
+      },
+      "/lenceria/guia-de-tallas": {
+        "title": "Guía de tallas de lencería",
+        "description": "Consulta la guía de tallas de Vyleé Lingerie y revisa cómo tomar tus medidas antes de elegir tu conjunto."
+      },
+      "/diario-vylee/guias-y-cuidados": {
+        "title": "Cómo cuidar tu lencería",
+        "description": "Consulta los cuidados de lavado y secado recomendados para conservar el encaje y los detalles de tu lencería Vyleé."
+      },
+      "/universo-vylee/experiencia-nfc": {
+        "title": "Experiencia Vyleé con NFC",
+        "description": "Conoce cómo escanear la etiqueta NFC de tu empaque Vyleé para explorar las colecciones y las novedades de la marca."
+      },
+      "/contacto": {
+        "title": "Contacto y pedidos por WhatsApp",
+        "description": "Escríbenos para consultar por una prenda, hacer un pedido de lencería Vyleé o coordinar la entrega."
+      }
+    }
+  },
+  "promotions": [
+    { "code": "VYLEE10", "percent": 10, "active": true, "demo": true },
+    { "code": "VALERIA10", "percent": 10, "active": true, "demo": true }
+  ]
+}
