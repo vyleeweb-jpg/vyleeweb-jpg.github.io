@@ -7,9 +7,41 @@ import vm from 'node:vm';
 const origin = 'https://vyleee.com';
 const output = 'dist';
 const source = readFileSync('index.html', 'utf8');
+const settings = JSON.parse(readFileSync('config/tienda.json', 'utf8'));
 const scripts = [...source.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
 const styles = source.match(/<style>([\s\S]*?)<\/style>/);
 if (scripts.length !== 4 || !styles) throw new Error('No se reconoce la estructura del HTML de Vyleé.');
+
+const isText = value => typeof value === 'string' && Boolean(value.trim());
+const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  && new Date(value).toJSON()?.slice(0, 10) === value;
+const { seo: seoSettings, promotions } = settings;
+if (!Array.isArray(seoSettings?.alternateNames) || !seoSettings.alternateNames.every(isText)
+  || !seoSettings.pages || Array.isArray(seoSettings.pages) || typeof seoSettings.pages !== 'object') {
+  throw new Error('Revisa los nombres alternativos y las páginas en config/tienda.json.');
+}
+for (const [path, info] of Object.entries(seoSettings.pages)) {
+  if (!info || !isText(info.title) || !isText(info.description)
+    || ['heading', 'intro'].some(key => info[key] !== undefined && !isText(info[key]))) {
+    throw new Error(`Revisa el título, la descripción o el texto de ${path}.`);
+  }
+}
+
+// The public storefront uses these rules and the existing checkout validation in Lima time.
+if (!Array.isArray(promotions)) throw new Error('Configura las promociones como una lista.');
+const promotionCodes = new Set();
+for (const promo of promotions) {
+  if (!isText(promo?.code) || promo.code !== promo.code.trim().toUpperCase() || promo.code.length > 32
+    || !Number.isInteger(promo.percent) || promo.percent < 1 || promo.percent > 100
+    || typeof promo.active !== 'boolean' || (promo.demo !== undefined && typeof promo.demo !== 'boolean')
+    || (promo.startDate !== undefined && !isDate(promo.startDate))
+    || (promo.endDate !== undefined && !isDate(promo.endDate))
+    || (promo.startDate && promo.endDate && promo.startDate > promo.endDate)
+    || promotionCodes.has(promo.code)) {
+    throw new Error('Hay una promoción inválida o repetida en config/tienda.json.');
+  }
+  promotionCodes.add(promo.code);
+}
 
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -61,7 +93,14 @@ function externalizeInlineMedia(markup) {
 }
 
 const css = asset('tienda', 'css', externalizeInlineMedia(styles[1]));
-const dataCode = [data, scripts[1], scripts[2]].join('\n');
+const promotionBlock = data.match(/^  promotions: \[(?:[^\n]*?\],|\s*\n[\s\S]*?^  \],)/m)?.[0];
+if (!promotionBlock) throw new Error('No se encontró la configuración de promociones del HTML.');
+const catalogCopy = seoSettings.pages['/lenceria'];
+const dataCode = [
+  replaceRequired(data, promotionBlock, `  promotions: ${json(promotions)},`),
+  scripts[1], scripts[2],
+  `window.VYLEE_CATALOG_COPY = ${json({ heading: catalogCopy?.heading, intro: catalogCopy?.intro })};`,
+].join('\n');
 const renderAt = '  function render(moveFocus = false, keepScroll = false) {';
 const routeAt = scripts[3].indexOf(renderAt);
 const contentAt = scripts[3].indexOf('    let content, title;', routeAt);
@@ -76,6 +115,16 @@ let app = scripts[3].slice(0, routeAt)
   + scripts[3].slice(routeAt, contentAt)
   + '    const { content, title, mapRoute, week, product } = pageContent(path, params);\n'
   + scripts[3].slice(markupAt);
+
+app = replaceRequired(app, '    const availableTypes = allowed.filter(category => available.some(product => product.type === category));',
+  `    const catalogCopy = current.path === '/lenceria' ? window.VYLEE_CATALOG_COPY : null;
+    const availableTypes = allowed.filter(category => available.some(product => product.type === category));`);
+app = replaceRequired(app, `      <header class="map-title"><h1>\${esc(current.label)}</h1></header>
+      \${catalogContent}`, `      <header class="map-title"><h1>\${esc(catalogCopy?.heading || current.label)}</h1>
+        \${catalogCopy?.intro ? '<p class="muted">' + esc(catalogCopy.intro) + '</p>' : ''}</header>
+      \${catalogContent}`);
+app = replaceRequired(app, '    return `<span class="piece-shot ${format}" data-piece="${esc(file)}">${image(file, product.name)}</span>`;',
+  '    return `<span class="piece-shot ${format}" data-piece="${esc(file)}">${image(file, imageInfo[file]?.alt || product.name)}</span>`;');
 
 app = replaceRequired(app, '  function getRoute() {', String.raw`  function routeHref(route) {
     const value = route.startsWith('#/') ? route.slice(1) : route;
@@ -194,17 +243,11 @@ const context = vm.createContext({
 vm.runInContext(dataCode + '\n' + app, context, { timeout: 4000 });
 if (!store?.files?.[store.copy.home.hero] || !store.publicProducts.length) throw new Error('Faltan los datos públicos de la tienda.');
 
-const mainSeo = new Map([
-  ['/', ['Lencería de encaje y colecciones', 'Descubre Vyleé Lingerie, sus colecciones de lencería de encaje y sus conjuntos de edición limitada. Explora los diseños y consulta por WhatsApp.']],
-  ['/lenceria', ['Catálogo de lencería y conjuntos', 'Explora el catálogo de conjuntos de lencería Vyleé. Compara los diseños de encaje y tul, consulta tallas y elige tus prendas por colección.']],
-  ['/colecciones', ['Colecciones de lencería', 'Conoce las colecciones de lencería Vyleé. La Semana I reúne Sensualidad en negro y la Semana II presenta siete diseños inspirados en el ajedrez.']],
-  ['/nuestra-esencia', ['Nuestra esencia', 'Conoce la historia de Vyleé Lingerie y la inspiración detrás de sus colecciones de siete diseños, uno para cada día de la semana.']],
-  ['/nuestra-esencia/historia-de-la-marca', ['Historia de Vyleé Lingerie', 'Descubre el origen de Vyleé Lingerie y la historia de su fundadora, Liliana A. González.']],
-  ['/nuestra-esencia/diseno-y-confeccion', ['Diseño y confección de lencería', 'Del concepto al diseño. Conoce cómo Vyleé reúne encajes, tul, siluetas y detalles en sus colecciones de lencería.']],
-  ['/lenceria/guia-de-tallas', ['Guía de tallas de lencería', 'Consulta la guía de tallas de Vyleé Lingerie y revisa cómo tomar tus medidas antes de elegir tu conjunto.']],
-  ['/diario-vylee/guias-y-cuidados', ['Cómo cuidar tu lencería', 'Consulta los cuidados de lavado y secado recomendados para conservar el encaje y los detalles de tu lencería Vyleé.']],
-  ['/universo-vylee/experiencia-nfc', ['Experiencia Vyleé con NFC', 'Conoce cómo escanear la etiqueta NFC de tu empaque Vyleé para explorar las colecciones y las novedades de la marca.']],
-  ['/contacto', ['Contacto y pedidos por WhatsApp', 'Escríbenos para consultar por una prenda, hacer un pedido de lencería Vyleé o coordinar la entrega.']],
+// Editing copy or promotions in the dashboard must not change which storefront URLs can be indexed.
+const indexableSections = new Set([
+  '/', '/lenceria', '/colecciones', '/nuestra-esencia', '/nuestra-esencia/historia-de-la-marca',
+  '/nuestra-esencia/diseno-y-confeccion', '/lenceria/guia-de-tallas', '/diario-vylee/guias-y-cuidados',
+  '/universo-vylee/experiencia-nfc', '/contacto',
 ]);
 
 const collections = new Map(store.collections.map(week => [`/colecciones/${week.id}`, week]));
@@ -217,13 +260,25 @@ const views = new Map([...routes].map(path => [path, store.page(path)]));
 const seo = {};
 const organization = {
   '@type': 'OnlineStore', '@id': `${origin}/#marca`, name: store.shop.name,
+  alternateName: seoSettings.alternateNames,
   url: `${origin}/`, logo: absolute(store.files['monograma-vylee']),
   sameAs: store.shop.socials.map(social => social.url),
 };
 const website = {
   '@type': 'WebSite', '@id': `${origin}/#sitio`, name: store.shop.name,
+  alternateName: seoSettings.alternateNames,
   url: `${origin}/`, inLanguage: 'es-PE', publisher: { '@id': organization['@id'] },
 };
+
+function productList(items, canonical) {
+  return {
+    '@type': 'ItemList', '@id': `${canonical}#prendas`,
+    itemListElement: items.map((item, index) => ({
+      '@type': 'ListItem', position: index + 1, name: item.name,
+      url: absolute(routeUrl(`/producto/${item.slug}`)),
+    })),
+  };
+}
 
 function breadcrumbs(path, title, product) {
   const parts = [[ '/', 'Inicio' ]];
@@ -242,25 +297,38 @@ for (const [path, view] of views) {
   const product = products.get(path);
   const collection = collections.get(path);
   const section = store.sitePages.get(path);
-  const custom = mainSeo.get(path);
-  const title = custom?.[0] || (product ? `${product.name} · Conjunto de lencería` : view.title);
-  const description = custom?.[1] || product?.description || collection?.description
+  const custom = seoSettings.pages[path];
+  const productTitle = product && `${product.name} · Conjunto de lencería${/\bencaje\b/i.test(product.description) ? ' de encaje' : ''}`;
+  const productDescription = product?.description && `${product.name} de ${store.shop.name}. ${product.description}`;
+  const title = custom?.title || productTitle || view.title;
+  const description = custom?.description || productDescription || collection?.description
     || section?.page?.intro || section?.group?.intro || `${view.title} de ${store.shop.name}.`;
-  const imageKey = product?.images[0] || collection?.cover || section?.page?.image || section?.group?.image || store.copy.home.hero;
+  const homeImage = path === '/' && store.files['portada-inicio'] ? 'portada-inicio' : store.copy.home.hero;
+  const imageKey = product?.images[0] || collection?.cover || section?.page?.image || section?.group?.image || homeImage;
   const image = absolute(store.files[imageKey] || store.files[store.copy.home.hero]);
   const imageAlt = store.imageInfo[imageKey]?.alt || product?.name || collection?.title || 'Editorial de Vyleé Lingerie';
   const canonical = absolute(routeUrl(path === '/inicio/portada' ? '/' : path));
-  const index = Boolean(custom || product || (collection && !collection.upcoming));
-  const graph = [organization, website, {
+  const index = Boolean(indexableSections.has(path) || product || (collection && !collection.upcoming));
+  const page = {
     '@type': 'WebPage', '@id': canonical, url: canonical, name: title, description,
     inLanguage: 'es-PE', isPartOf: { '@id': website['@id'] },
     primaryImageOfPage: { '@type': 'ImageObject', url: image },
-  }];
+  };
+  const graph = [organization, website, page];
+  const catalogItems = path === '/lenceria' ? store.publicProducts
+    : collection && !collection.upcoming ? store.publicProducts.filter(item => item.week === collection.id) : [];
+  if (catalogItems.length) {
+    const list = productList(catalogItems, canonical);
+    page['@type'] = 'CollectionPage';
+    page.mainEntity = { '@id': list['@id'] };
+    graph.push(list);
+  }
   if (index && path !== '/') graph.push(breadcrumbs(path, view.title, product));
   if (product && Number.isInteger(product.price) && product.price > 0) {
+    page.mainEntity = { '@id': `${canonical}#prenda` };
     graph.push({
       '@type': 'Product', '@id': `${canonical}#prenda`, url: canonical, name: product.name,
-      description, image: product.images.map(key => store.files[key]).filter(Boolean).map(absolute),
+      description: product.description || description, image: product.images.map(key => store.files[key]).filter(Boolean).map(absolute),
       sku: product.sku, brand: { '@type': 'Brand', name: store.shop.name },
       offers: { '@type': 'Offer', url: canonical, price: product.price / 100, priceCurrency: 'PEN' },
     });
